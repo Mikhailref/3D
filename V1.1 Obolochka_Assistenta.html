@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Оболочка</title>
+<style>
+:root{
+  --bg:#020617;--pan:#0f172a;--line:#1e293b;--ink:#f1f5f9;--mut:#94a3b8;
+  --rasst:#38bdf8;--modif:#f59e0b;--ok:#22c55e;--err:#fb7185;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;padding:6px 10px;background:var(--pan);border-bottom:2px solid var(--line);z-index:10;white-space:nowrap}
+.sep{width:1px;height:22px;background:var(--line);flex:none}
+.btn{font:700 12px system-ui;padding:5px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.btn:hover:not(:disabled){border-color:#64748b;background:#263449}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:#0284c7;border-color:#0284c7;color:#fff}
+.btn.amber{background:var(--modif);border-color:var(--modif);color:#1c1003}
+.btn.ok{background:#15803d;border-color:#16a34a;color:#fff}
+.tabs{display:inline-flex;background:#020617;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px;flex:none}
+.tabs button{font:700 12px system-ui;padding:4px 10px;border-radius:6px;border:0;background:transparent;color:var(--mut);cursor:pointer;white-space:nowrap}
+.tabs button.on{background:#1e293b;color:var(--ink)}
+.tabs button.on[data-view="rasst"]{color:var(--rasst)}
+.tabs button.on[data-view="modif"]{color:var(--modif)}
+.chip{font:600 11px ui-monospace,Consolas,monospace;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:#020617;color:var(--mut);display:inline-flex;align-items:center;gap:5px;flex:none}
+.chip.loaded.r{border-color:#0369a1;color:var(--rasst)}
+.chip.loaded.m{border-color:#b45309;color:var(--modif)}
+.sp{flex:1;min-width:8px}
+main{flex:1;position:relative;min-height:0;display:flex}
+.pane{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.pane iframe{width:100%;height:100%;border:0;background:var(--bg);flex:1}
+.pane.inactive{position:absolute;inset:0;visibility:hidden;pointer-events:none;z-index:-1}
+.pane.split{border-right:2px solid var(--line)}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:radial-gradient(circle at 50% 40%,#0f172a,#020617);z-index:2}
+.empty.hidden{display:none}
+.card{max-width:480px;background:var(--pan);border:1px dashed #334155;border-radius:16px;padding:24px}
+.card h2{margin:0 0 8px;font-size:17px}
+.card p{margin:0;color:var(--mut);font-size:13px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1e293b;border:1px solid var(--rasst);color:var(--ink);padding:8px 14px;border-radius:10px;font-size:13px;max-width:85vw;z-index:60;box-shadow:0 10px 25px rgba(0,0,0,.45)}
+#toast.hidden{display:none}
+.drop{outline:3px dashed var(--rasst);outline-offset:-6px}
+.hidden{display:none!important}
+/* Модальное окно буфера */
+#buf-modal{position:fixed;inset:0;background:rgba(2,6,23,.75);display:grid;place-items:center;z-index:50;padding:16px}
+#buf-modal.hidden{display:none}
+.buf-box{width:min(680px,100%);max-height:80vh;background:var(--pan);border:1px solid #334155;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.buf-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.buf-head h3{margin:0;font-size:15px;flex:1}
+.buf-list{flex:1;overflow-y:auto;padding:10px 14px;display:grid;gap:8px}
+.buf-empty{color:var(--mut);text-align:center;padding:24px;font-size:13px}
+.buf-item{background:#020617;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.buf-meta{flex:1;min-width:180px}
+.buf-meta b{display:block;font-size:13px;color:var(--ink)}
+.buf-meta small{color:var(--mut);font-size:11px;font-family:ui-monospace,Consolas,monospace}
+.buf-acts{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:900px){
+  main.split-mode{flex-direction:column}
+  .pane.split{border-right:0;border-bottom:2px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="tabs" role="tablist">
+    <button type="button" data-view="rasst" class="on">Расстановщик</button>
+    <button type="button" data-view="modif">Модификатор</button>
+    <button type="button" data-view="split">Оба</button>
+  </div>
+  <span class="sep"></span>
+  <span class="chip r" id="chip-rasst">Расст: нет</span>
+  <span class="chip m" id="chip-modif">Модиф: нет</span>
+  <span class="sep"></span>
+  <button type="button" class="btn" id="btn-buffer" title="Открыть окно сохранённых моделей из буфера">Буфер (0)</button>
+  <span class="sp"></span>
+  <button type="button" class="btn ok" id="btn-save" disabled title="Скачать один HTML-файл ассистента со встроенными программами (Расстановщик и Модификатор вместе с их кирпичиками)">Скачать ассистента</button>
+</header>
+
+<main id="stage">
+  <div class="pane" id="pane-rasst">
+    <iframe id="frame-rasst" title="Расстановщик размеров"></iframe>
+    <div class="empty" id="empty-rasst">
+      <div class="card">
+        <h2>Перетащите сюда файлы программ или моделей</h2>
+        <p><code>Rasstanovshchik_razmerov.html</code> и <code>Modifikator_modeli.html</code> определяются автоматически. Модели без размеров открываются здесь, с размерами — в Модификаторе.</p>
+      </div>
+    </div>
+  </div>
+  <div class="pane inactive" id="pane-modif">
+    <iframe id="frame-modif" title="Модификатор модели"></iframe>
+    <div class="empty" id="empty-modif">
+      <div class="card">
+        <h2>Перетащите сюда файлы программ или моделей</h2>
+        <p><code>Modifikator_modeli.html</code> и <code>Rasstanovshchik_razmerov.html</code> определяются автоматически. Модели с размерами открываются здесь, без размеров — в Расстановщике.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="buf-modal" class="hidden" role="dialog" aria-modal="true" aria-label="Буфер моделей">
+  <div class="buf-box">
+    <div class="buf-head">
+      <h3>Буфер моделей</h3>
+      <button type="button" class="btn" id="buf-clear">Очистить</button>
+      <button type="button" class="btn" id="buf-close">✕</button>
+    </div>
+    <div class="buf-list" id="buf-list"></div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script type="application/json" id="embedded-apps">{}</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const apps = { rasst: null, modif: null }; // { name, html, version }
+  const buffer = []; // { id, name, source, dimsCount, hasDims, time, html, rawModel?: { name, b64 } }
+  let bufSeq = 0;
+  let view = 'rasst';
+  const SAVE_NAME = 'Obolochka_Assistenta.html'; // имя файла, который скачивает кнопка «Скачать ассистента»
+
+  function toast(msg, ms = 3500) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(t._h);
+    t._h = setTimeout(() => t.classList.add('hidden'), ms);
+  }
+
+  function detectApp(name, html) {
+    const kindMatch = /<meta\s+name=["']app-kind["']\s+content=["']([^"']+)["']/i.exec(html);
+    if (kindMatch) {
+      const k = kindMatch[1].toLowerCase();
+      if (k === 'modif') return 'modif';
+      if (k === 'rasst') return 'rasst';
+    }
+    if (/Modifikator_interfeys|window\.Modif\s*=|<title>\s*Модификатор/i.test(html)) return 'modif';
+    if (/Rasstanovshchik_razmerov|window\.Rasst\s*=|<title>\s*Расстановщик/i.test(html)) return 'rasst';
+    return null;
+  }
+
+  function detectVersion(html) {
+    const m = /data-brick="binding"[^>]*data-version="([^"]+)"/i.exec(html)
+      || /<meta\s+name=["']version["']\s+content=["']([^"']+)["']/i.exec(html);
+    return m ? m[1] : '';
+  }
+
+  function detectMetaVersion(html) {
+    const m = /<meta\s+name=["']version["']\s+content=["']([^"']+)["']/i.exec(html);
+    return m ? m[1] : '';
+  }
+
+  // Какие файлы кирпичиков были в программе при загрузке: { binding: 'Privyazka_..._v1.2.js', ... }
+  function detectBrickFiles(html) {
+    const files = {};
+    const re = /<script[^>]*\sdata-brick="([^"$]+)"[^>]*\sdata-file="([^"]+)"/gi;
+    let m;
+    while ((m = re.exec(html))) if (!files[m[1]]) files[m[1]] = m[2];
+    return files;
+  }
+
+  function makeEntry(name, html) {
+    return { name, html, version: detectVersion(html), appVersion: detectMetaVersion(html), files: detectBrickFiles(html) };
+  }
+
+  function readSavedProject(html) {
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const el = doc.getElementById('saved-project');
+      return el ? JSON.parse(el.textContent) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function b64ToBytes(b64) {
+    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  }
+
+  function bytesToB64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s);
+  }
+
+  // Кирпичики программы прямо из её окна (без раскодирования текста — только атрибуты)
+  function liveBricks(kind) {
+    try {
+      const doc = $(kind === 'rasst' ? 'frame-rasst' : 'frame-modif').contentWindow.document;
+      return [...doc.querySelectorAll('script[data-brick]')].map(el => ({
+        id: el.dataset.brick, name: el.dataset.name, file: el.dataset.file, version: el.dataset.version,
+        orig: el.dataset.origVersion || el.dataset.version, spare: el.dataset.spare || '',
+      }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Есть ли кирпичики, заменённые после загрузки программы (перетащили .js/.html кирпичика в окно программы)
+  function bricksChanged(kind) {
+    const win = $(kind === 'rasst' ? 'frame-rasst' : 'frame-modif').contentWindow;
+    try {
+      if (win.Bricks && typeof win.Bricks.changed === 'function') return win.Bricks.changed().length > 0;
+      if (win.document.querySelector('#bricks-info .changed, [data-brick-chip].changed')) return true;
+      const orig = apps[kind] && apps[kind].files;
+      return liveBricks(kind).some(b => b.version !== b.orig || (orig && orig[b.id] && orig[b.id] !== b.file));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function paintChip(kind) {
+    const chip = $(kind === 'rasst' ? 'chip-rasst' : 'chip-modif');
+    const label = kind === 'rasst' ? 'Расст' : 'Модиф';
+    const entry = apps[kind];
+    if (!entry) {
+      chip.textContent = label + ': нет';
+      chip.classList.remove('loaded');
+      chip.removeAttribute('title');
+      return;
+    }
+    const list = liveBricks(kind);
+    const binding = list.find(b => b.id === 'binding');
+    const ver = binding ? binding.version : entry.version;
+    const changed = list.length ? bricksChanged(kind) : false;
+    chip.textContent = label + (ver ? ' v' + ver : ' ✓') + (changed ? ' ●' : '');
+    chip.classList.add('loaded');
+    chip.title = 'Версия на кнопке — версия кирпичика «Привязка» (data-version).\n'
+      + (entry.appVersion ? `Интерфейс (meta version): ${entry.appVersion}\n` : '')
+      + (list.length ? '\nСостав:\n' + list.map(b => `${b.spare ? '  (пульт) ' : '  '}${b.name}: ${b.file} v${b.version}${b.version !== b.orig ? ` (было v${b.orig})` : ''}`).join('\n') : '')
+      + (changed ? '\n\n● Есть заменённые кирпичики — нажмите «Скачать ассистента», чтобы сохранить их в файл.' : '');
+  }
+
+  function updateUi() {
+    paintChip('rasst');
+    paintChip('modif');
+    $('empty-rasst').classList.toggle('hidden', !!apps.rasst);
+    $('empty-modif').classList.toggle('hidden', !!apps.modif);
+    $('btn-save').disabled = !(apps.rasst || apps.modif);
+    $('btn-buffer').textContent = `Буфер (${buffer.length})`;
+  }
+
+  function pushBuffer(item) {
+    if (buffer.length && buffer[0].html && item.html && buffer[0].html === item.html) return;
+    if (buffer.length && !item.html && buffer[0].rawModel && item.rawModel && buffer[0].rawModel.b64 === item.rawModel.b64 && buffer[0].source === item.source) return;
+    buffer.unshift({ id: ++bufSeq, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), ...item });
+    if (buffer.length > 25) buffer.length = 25;
+    updateUi();
+  }
+
+  function applyViewLayout(next) {
+    view = next;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    const pr = $('pane-rasst'), pm = $('pane-modif'), stage = $('stage');
+    stage.classList.toggle('split-mode', view === 'split');
+    pr.classList.toggle('split', view === 'split');
+    pm.classList.remove('split');
+    pr.classList.toggle('inactive', view === 'modif');
+    pm.classList.toggle('inactive', view === 'rasst');
+    setTimeout(() => {
+      try { if (view !== 'modif') $('frame-rasst').contentWindow.dispatchEvent(new Event('resize')); } catch (e) {}
+      try { if (view !== 'rasst') $('frame-modif').contentWindow.dispatchEvent(new Event('resize')); } catch (e) {}
+    }, 30);
+  }
+
+  function extractRasstState() {
+    const rWin = $('frame-rasst').contentWindow;
+    if (!rWin || !rWin.Rasst || typeof rWin.Rasst.exportHtml !== 'function') return null;
+    try {
+      const html = rWin.Rasst.exportHtml();
+      // Расстановщик 1.1 пишет имя модели в #model-name-badge, старые версии — в #model-name
+      const nameEl = rWin.document.getElementById('model-name-badge') || rWin.document.getElementById('model-name');
+      const rawName = (nameEl && nameEl.textContent || 'model').trim();
+      const base = rawName && !/^(файл не открыт|не загружена)$/.test(rawName) ? rawName.replace(/\.[^.]+$/, '') : 'model';
+      const dimsCount = typeof rWin.Rasst.cards === 'function' ? rWin.Rasst.cards().length : 0;
+      return { name: base + '_razmery.html', modelName: rawName, html, dimsCount, hasDims: dimsCount > 0 };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function extractModifState() {
+    const mWin = $('frame-modif').contentWindow;
+    if (!mWin || !mWin.Modif) return null;
+    const nameEl = mWin.document.getElementById('model-name');
+    const rawName = (nameEl && nameEl.textContent || '').trim();
+    if (!rawName || rawName === 'файл не открыт') return null;
+    const dimsCount = typeof mWin.Modif.cards === 'function' ? mWin.Modif.cards().length : 0;
+    try {
+      if (typeof mWin.Modif.buildPult === 'function') {
+        const html = mWin.Modif.buildPult();
+        const p = readSavedProject(html);
+        return { name: rawName, modelName: p && p.model ? p.model.name : rawName, html, dimsCount, hasDims: dimsCount > 0, rawModel: p && p.model ? p.model : null };
+      }
+    } catch (e) {
+      // Если в Модификаторе сняты все галочки «на пульте», buildPult() кинет ошибку — попробуем взять из saved-project документа
+      const p = readSavedProject(mWin.document.documentElement.innerHTML);
+      if (p && p.model) {
+        return { name: rawName, modelName: p.model.name, html: null, dimsCount, hasDims: dimsCount > 0, rawModel: p.model };
+      }
+    }
+    return null;
+  }
+
+  async function switchView(next) {
+    const prev = view;
+    if (next === prev) return;
+
+    // 1. Сохраняем в буфер модель из программы, из которой уходим
+    if (prev === 'rasst' && (next === 'modif' || next === 'split')) {
+      const st = extractRasstState();
+      if (st) {
+        pushBuffer({ source: 'Расстановщик', name: st.name, dimsCount: st.dimsCount, hasDims: st.hasDims, html: st.html });
+        if (apps.modif) {
+          const mWin = $('frame-modif').contentWindow;
+          if (mWin && mWin.Modif && typeof mWin.Modif.openText === 'function') {
+            try {
+              await mWin.Modif.openText(st.name, st.html);
+              toast(`Модель из Расстановщика загружена в Модификатор (копия в буфере)`);
+            } catch (e) {
+              toast('Не удалось загрузить в Модификатор: ' + e.message, 4500);
+            }
+          }
+        }
+      }
+    } else if (prev === 'modif' && (next === 'rasst' || next === 'split')) {
+      const st = extractModifState();
+      if (st) {
+        pushBuffer({ source: 'Модификатор', name: st.name, dimsCount: st.dimsCount, hasDims: st.hasDims, html: st.html, rawModel: st.rawModel });
+        if (apps.rasst && st.rawModel && st.rawModel.b64) {
+          const rWin = $('frame-rasst').contentWindow;
+          const curR = extractRasstState();
+          // Загружаем в Расстановщик, если там нет модели или открыта другая модель
+          if (rWin && rWin.Rasst && typeof rWin.Rasst.loadFile === 'function' && (!curR || curR.modelName !== st.rawModel.name)) {
+            try {
+              await rWin.Rasst.loadFile(st.rawModel.name, b64ToBytes(st.rawModel.b64));
+              toast(`Модель «${st.rawModel.name}» открыта в Расстановщике (копия в буфере)`);
+            } catch (e) {
+              toast('Не удалось открыть в Расстановщике: ' + e.message, 4500);
+            }
+          }
+        }
+      }
+    }
+
+    applyViewLayout(next);
+  }
+
+  function wireFrameDrop(frame) {
+    const attach = () => {
+      let win;
+      try { win = frame.contentWindow; } catch (e) { return; }
+      if (!win) return;
+      win.addEventListener('dragover', e => {
+        const items = e.dataTransfer && e.dataTransfer.items;
+        if (!items || !items.length) return;
+        e.preventDefault();
+      }, true);
+      win.addEventListener('drop', e => {
+        const files = e.dataTransfer && [...e.dataTransfer.files];
+        if (!files || !files.length) return;
+        // .js — кирпичики для самой программы, их не перехватываем
+        if (files.every(f => /\.js$/i.test(f.name))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleDroppedFiles(files);
+      }, true);
+    };
+    frame.addEventListener('load', attach);
+  }
+
+  function mountApp(kind, entry) {
+    apps[kind] = entry;
+    const frame = $(kind === 'rasst' ? 'frame-rasst' : 'frame-modif');
+    frame.srcdoc = entry.html;
+    updateUi();
+    frame.addEventListener('load', () => setTimeout(updateUi, 300), { once: true });
+  }
+
+  async function openModelInApp(target, fileName, bytes, text = null) {
+    if (target === 'modif') {
+      if (!apps.modif) { toast('Сначала перетащите файл Модификатора (Modifikator_modeli.html)', 4500); return; }
+      const mWin = $('frame-modif').contentWindow;
+      if (!mWin || !mWin.Modif || typeof mWin.Modif.openText !== 'function') { toast('Модификатор ещё загружается', 3500); return; }
+      await mWin.Modif.openText(fileName, text ?? new TextDecoder().decode(bytes));
+      applyViewLayout('modif');
+      toast(`Модель с размерами открыта в Модификаторе: ${fileName}`);
+    } else {
+      if (!apps.rasst) { toast('Сначала перетащите файл Расстановщика (Rasstanovshchik_razmerov.html)', 4500); return; }
+      const rWin = $('frame-rasst').contentWindow;
+      if (!rWin || !rWin.Rasst || typeof rWin.Rasst.loadFile !== 'function') { toast('Расстановщик ещё загружается', 3500); return; }
+      await rWin.Rasst.loadFile(fileName, bytes);
+      applyViewLayout('rasst');
+      toast(`Модель без размеров открыта в Расстановщике: ${fileName}`);
+    }
+  }
+
+  async function handleDroppedFiles(fileList) {
+    const files = [...fileList];
+    if (!files.length) return;
+    for (const f of files) {
+      if (/\.html?$/i.test(f.name)) {
+        const text = await f.text();
+        const kind = detectApp(f.name, text);
+        if (kind) {
+          const entry = makeEntry(f.name, text);
+          mountApp(kind, entry);
+          toast(`Загружен ${kind === 'rasst' ? 'Расстановщик' : 'Модификатор'}${entry.version ? ' v' + entry.version : ''}`);
+          continue;
+        }
+        const p = readSavedProject(text);
+        if (p && Array.isArray(p.dims) && p.dims.length > 0) {
+          await openModelInApp('modif', f.name, null, text);
+        } else if (p && p.model && p.model.b64) {
+          await openModelInApp('rasst', p.model.name || f.name, b64ToBytes(p.model.b64));
+        } else {
+          // Например, HTML из FreeCAD без размеров
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          await openModelInApp('rasst', f.name, bytes);
+        }
+      } else if (/\.(stl|obj|step|stp)$/i.test(f.name)) {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        await openModelInApp('rasst', f.name, bytes);
+      } else {
+        toast(`Неподдерживаемый файл: ${f.name}`, 4000);
+      }
+    }
+  }
+
+  // ── Буфер ──
+  function renderBuffer() {
+    const list = $('buf-list');
+    if (!buffer.length) {
+      list.innerHTML = '<div class="buf-empty">Буфер пуст. При переходе между Расстановщиком и Модификатором исходная модель сохраняется здесь автоматически.</div>';
+      return;
+    }
+    list.innerHTML = buffer.map(it => `
+      <div class="buf-item" data-buf-id="${it.id}">
+        <div class="buf-meta">
+          <b>${it.name.replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]))}</b>
+          <small>${it.time} · ${it.source} · ${it.hasDims ? `размеров: ${it.dimsCount}` : 'без размеров'}</small>
+        </div>
+        <div class="buf-acts">
+          ${it.html ? `<button type="button" class="btn ${it.hasDims ? 'amber' : 'primary'}" data-act="open">Открыть</button>` : ''}
+          ${it.rawModel && it.rawModel.b64 ? `<button type="button" class="btn primary" data-act="open-rasst">В Расстановщик</button>` : ''}
+          ${it.html ? `<button type="button" class="btn" data-act="dl">Скачать</button>` : ''}
+          <button type="button" class="btn" data-act="del">✕</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  $('btn-buffer').addEventListener('click', () => { renderBuffer(); $('buf-modal').classList.remove('hidden'); });
+  $('buf-close').addEventListener('click', () => $('buf-modal').classList.add('hidden'));
+  $('buf-clear').addEventListener('click', () => { buffer.length = 0; updateUi(); renderBuffer(); });
+  $('buf-modal').addEventListener('click', e => { if (e.target === $('buf-modal')) $('buf-modal').classList.add('hidden'); });
+  $('buf-list').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const row = btn.closest('[data-buf-id]');
+    const idx = buffer.findIndex(x => x.id === +row.dataset.bufId);
+    if (idx < 0) return;
+    const it = buffer[idx], act = btn.dataset.act;
+    if (act === 'del') {
+      buffer.splice(idx, 1);
+      updateUi();
+      renderBuffer();
+      return;
+    }
+    if (act === 'dl' && it.html) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([it.html], { type: 'text/html' }));
+      a.download = it.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      return;
+    }
+    if (act === 'open' && it.html) {
+      $('buf-modal').classList.add('hidden');
+      if (it.hasDims) {
+        await openModelInApp('modif', it.name, null, it.html);
+      } else {
+        const p = readSavedProject(it.html);
+        if (p && p.model && p.model.b64) {
+          await openModelInApp('rasst', p.model.name || it.name, b64ToBytes(p.model.b64));
+        }
+      }
+      return;
+    }
+    if (act === 'open-rasst' && it.rawModel && it.rawModel.b64) {
+      $('buf-modal').classList.add('hidden');
+      await openModelInApp('rasst', it.rawModel.name, b64ToBytes(it.rawModel.b64));
+    }
+  });
+
+  // ── Сохранение обновлённой оболочки ──
+  function latestAppHtml(kind) {
+    const entry = apps[kind];
+    if (!entry) return null;
+    const win = $(kind === 'rasst' ? 'frame-rasst' : 'frame-modif').contentWindow;
+    try {
+      // В программах нет Bricks.changed() — смотрим на сами кирпичики (bricksChanged) и пересобираем программу
+      if (win && win.Bricks && typeof win.Bricks.assemble === 'function' && bricksChanged(kind)) {
+        const html = win.Bricks.assemble();
+        if (html && detectApp(entry.name, html) === kind) return makeEntry(entry.name, html);
+      }
+    } catch (e) {}
+    return { name: entry.name, html: entry.html, version: entry.version };
+  }
+
+  function saveShell() {
+    const clone = document.documentElement.cloneNode(true);
+    clone.querySelectorAll('iframe').forEach(fr => fr.removeAttribute('srcdoc'));
+    const cr = clone.querySelector('#chip-rasst'), cm = clone.querySelector('#chip-modif');
+    if (cr) { cr.textContent = 'Расст: нет'; cr.classList.remove('loaded'); }
+    if (cm) { cm.textContent = 'Модиф: нет'; cm.classList.remove('loaded'); }
+    const bb = clone.querySelector('#btn-buffer');
+    if (bb) bb.textContent = 'Буфер (0)';
+    clone.querySelector('#empty-rasst')?.classList.remove('hidden');
+    clone.querySelector('#empty-modif')?.classList.remove('hidden');
+    clone.querySelector('#buf-modal')?.classList.add('hidden');
+    clone.querySelector('#toast')?.classList.add('hidden');
+    clone.querySelector('#chip-rasst')?.removeAttribute('title');
+    clone.querySelector('#chip-modif')?.removeAttribute('title');
+    clone.querySelector('body')?.classList.remove('drop');
+    // Скачанный ассистент всегда открывается на вкладке «Расстановщик»
+    clone.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === 'rasst'));
+    clone.querySelector('#stage')?.classList.remove('split-mode');
+    clone.querySelector('#pane-rasst')?.classList.remove('split', 'inactive');
+    clone.querySelector('#pane-modif')?.classList.remove('split');
+    clone.querySelector('#pane-modif')?.classList.add('inactive');
+    const payload = {
+      rasst: latestAppHtml('rasst'),
+      modif: latestAppHtml('modif'),
+      savedAt: new Date().toISOString(),
+    };
+    clone.querySelector('#embedded-apps').textContent = JSON.stringify(payload).replace(/</g, '\\u003c');
+    const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    a.download = SAVE_NAME;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const vers = [payload.rasst && 'Расст v' + payload.rasst.version, payload.modif && 'Модиф v' + payload.modif.version].filter(Boolean).join(', ');
+    toast(`Скачан ассистент: ${SAVE_NAME} (${vers})`, 4500);
+  }
+
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+  $('btn-save').addEventListener('click', saveShell);
+  wireFrameDrop($('frame-rasst'));
+  wireFrameDrop($('frame-modif'));
+
+  addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+  addEventListener('drop', e => {
+    e.preventDefault();
+    document.body.classList.remove('drop');
+    handleDroppedFiles(e.dataTransfer.files);
+  });
+
+  // Автозагрузка программ, если они уже вшиты в эту оболочку
+  try {
+    const embedded = JSON.parse($('embedded-apps').textContent || '{}');
+    if (embedded.rasst && embedded.rasst.html) mountApp('rasst', makeEntry(embedded.rasst.name || 'Rasstanovshchik_razmerov.html', embedded.rasst.html));
+    if (embedded.modif && embedded.modif.html) mountApp('modif', makeEntry(embedded.modif.name || 'Modifikator_modeli.html', embedded.modif.html));
+  } catch (e) {}
+  updateUi();
+  // Кирпичики можно заменить прямо в окне программы — версии на кнопках обновляются сами
+  setInterval(() => { if (apps.rasst) paintChip('rasst'); if (apps.modif) paintChip('modif'); }, 1500);
+})();
+</script>
+</body>
+</html>
